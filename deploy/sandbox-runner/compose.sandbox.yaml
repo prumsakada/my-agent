@@ -1,0 +1,34 @@
+# Deploy this stack on a dedicated isolated host or VM, separate from the API host.
+services:
+  sandbox-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      SANDBOX_SHARED_TOKEN: ${SANDBOX_SHARED_TOKEN:?SANDBOX_SHARED_TOKEN must be set}
+      SANDBOX_WORKSPACES_ROOT: /workspaces
+      SANDBOX_MAX_OUTPUT_BYTES: "20480"
+    volumes:
+      # Mount ONLY approved workspace directories read-only; never mount host home, SSH, or docker.sock.
+      - ${APPROVED_WORKSPACES_DIR:-./workspaces}:/workspaces:ro
+    ports:
+      - "127.0.0.1:9000:9000"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 64
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

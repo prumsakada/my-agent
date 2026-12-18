@@ -1,0 +1,102 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-devagent}
+      POSTGRES_USER: ${POSTGRES_USER:-devagent}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+    volumes:
+      - devagent_pgdata:/var/lib/postgresql/data
+    # Intentionally NOT published on host ports; reachable only on internal network.
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-devagent} -d ${POSTGRES_DB:-devagent}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_JSON: "true"
+      API_HOST: "0.0.0.0"
+      API_PORT: "8000"
+      API_AUTH_TOKEN: ${API_AUTH_TOKEN:?API_AUTH_TOKEN must be set}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-devagent}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-devagent}
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5-coder:7b}
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434/v1}
+      ALLOW_PAID_API: ${ALLOW_PAID_API:-false}
+      MAX_API_BUDGET_USD: ${MAX_API_BUDGET_USD:-0.0}
+      MAX_LLM_CALLS_PER_TASK: ${MAX_LLM_CALLS_PER_TASK:-10}
+      MAX_OUTPUT_TOKENS: ${MAX_OUTPUT_TOKENS:-2000}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-none}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-768}
+      SANDBOX_MODE: ${SANDBOX_MODE:-disabled}
+      SANDBOX_RUNNER_URL: ${SANDBOX_RUNNER_URL:-}
+      SANDBOX_SHARED_TOKEN: ${SANDBOX_SHARED_TOKEN:-}
+    ports:
+      # Bind only to localhost by default
+      - "127.0.0.1:8000:8000"
+    command: >
+      sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  ollama:
+    image: ollama/ollama:0.5.7
+    profiles: ["ollama"]
+    restart: unless-stopped
+    volumes:
+      - devagent_ollama:/root/.ollama
+    expose:
+      - "11434"
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 6G
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  devagent_pgdata:
+  devagent_ollama:
